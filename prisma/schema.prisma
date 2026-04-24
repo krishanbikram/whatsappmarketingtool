@@ -1,0 +1,312 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─────────────────────────────────────────
+// PROFILES (mirrors Supabase Auth users)
+// ─────────────────────────────────────────
+model Profile {
+  id        String   @id
+  name      String
+  email     String   @unique
+  role      Role     @default(ADMIN)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  clients Client[]
+
+  @@map("profiles")
+}
+
+enum Role {
+  SUPER_ADMIN
+  ADMIN
+}
+
+// ─────────────────────────────────────────
+// OWNER NUMBERS (multiple WA numbers)
+// ─────────────────────────────────────────
+model OwnerNumber {
+  id            String   @id @default(cuid())
+  label         String
+  phoneNumber   String   @map("phone_number")
+  phoneNumberId String   @map("phone_number_id")
+  apiToken      String   @map("api_token")
+  wabaId        String   @map("waba_id")
+  isActive      Boolean  @default(true) @map("is_active")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  clients Client[]
+
+  @@map("owner_numbers")
+}
+
+// ─────────────────────────────────────────
+// CLIENTS
+// ─────────────────────────────────────────
+model Client {
+  id            String       @id @default(cuid())
+  businessName  String       @map("business_name")
+  contactPerson String       @map("contact_person")
+  email         String       @unique
+  phone         String
+  address       String?
+  logo          String?
+  notes         String?
+
+  apiType          ApiType      @default(OWNER) @map("api_type")
+  ownApiToken      String?      @map("own_api_token")
+  ownPhoneNumberId String?      @map("own_phone_number_id")
+  ownWabaId        String?      @map("own_waba_id")
+  ownerNumber      OwnerNumber? @relation(fields: [ownerNumberId], references: [id])
+  ownerNumberId    String?      @map("owner_number_id")
+
+  monthlyLimit Int?     @map("monthly_limit")
+  messagesSent Int      @default(0) @map("messages_sent")
+  status       ClientStatus @default(ACTIVE)
+
+  createdBy Profile  @relation(fields: [profileId], references: [id])
+  profileId String   @map("profile_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  contactGroups ContactGroup[]
+  templates     Template[]
+  campaigns     Campaign[]
+  inboxMessages InboxMessage[]
+
+  @@map("clients")
+}
+
+enum ApiType {
+  OWNER
+  OWN
+}
+
+enum ClientStatus {
+  ACTIVE
+  SUSPENDED
+  INACTIVE
+}
+
+// ─────────────────────────────────────────
+// CONTACT GROUPS
+// ─────────────────────────────────────────
+model ContactGroup {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  client      Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  clientId    String   @map("client_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  contacts  Contact[]
+  campaigns Campaign[]
+
+  @@unique([name, clientId])
+  @@map("contact_groups")
+}
+
+// ─────────────────────────────────────────
+// CONTACTS
+// ─────────────────────────────────────────
+model Contact {
+  id       String   @id @default(cuid())
+  name     String
+  phone    String
+  email    String?
+  var1     String?
+  var2     String?
+  var3     String?
+  addedVia AddedVia @default(MANUAL) @map("added_via")
+  isOptOut Boolean  @default(false) @map("is_opt_out")
+  group    ContactGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  groupId  String   @map("group_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([phone, groupId])
+  @@map("contacts")
+}
+
+enum AddedVia {
+  MANUAL
+  CSV
+}
+
+// ─────────────────────────────────────────
+// TEMPLATES
+// ─────────────────────────────────────────
+model Template {
+  id            String           @id @default(cuid())
+  name          String
+  displayName   String           @map("display_name")
+  category      TemplateCategory
+  language      String           @default("en")
+
+  headerType    HeaderType? @map("header_type")
+  headerContent String?     @map("header_content")
+  bodyText      String      @map("body_text")
+  footerText    String?     @map("footer_text")
+  variableCount Int         @default(0) @map("variable_count")
+  variableLabels Json?      @map("variable_labels")
+  buttons       Json?
+
+  status          TemplateStatus @default(PENDING)
+  metaTemplateId  String?        @map("meta_template_id")
+  rejectionReason String?        @map("rejection_reason")
+  submittedAt     DateTime?      @map("submitted_at")
+  approvedAt      DateTime?      @map("approved_at")
+
+  client    Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  clientId  String   @map("client_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  campaigns Campaign[]
+
+  @@unique([name, clientId])
+  @@map("templates")
+}
+
+enum TemplateCategory {
+  MARKETING
+  UTILITY
+  AUTHENTICATION
+}
+
+enum TemplateStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  PAUSED
+  DISABLED
+}
+
+enum HeaderType {
+  TEXT
+  IMAGE
+  VIDEO
+  DOCUMENT
+  NONE
+}
+
+// ─────────────────────────────────────────
+// CAMPAIGNS
+// ─────────────────────────────────────────
+model Campaign {
+  id           String         @id @default(cuid())
+  name         String
+  client       Client         @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  clientId     String         @map("client_id")
+  template     Template       @relation(fields: [templateId], references: [id])
+  templateId   String         @map("template_id")
+  contactGroup ContactGroup   @relation(fields: [groupId], references: [id])
+  groupId      String         @map("group_id")
+
+  variableMapping Json @map("variable_mapping")
+
+  status      CampaignStatus @default(DRAFT)
+  scheduledAt DateTime?      @map("scheduled_at")
+  startedAt   DateTime?      @map("started_at")
+  completedAt DateTime?      @map("completed_at")
+
+  totalContacts Int @default(0) @map("total_contacts")
+  queued        Int @default(0)
+  sent          Int @default(0)
+  delivered     Int @default(0)
+  read          Int @default(0)
+  failed        Int @default(0)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  messages      Message[]
+  inboxMessages InboxMessage[]
+
+  @@map("campaigns")
+}
+
+enum CampaignStatus {
+  DRAFT
+  QUEUED
+  RUNNING
+  PAUSED
+  COMPLETED
+  FAILED
+}
+
+// ─────────────────────────────────────────
+// MESSAGES
+// ─────────────────────────────────────────
+model Message {
+  id           String        @id @default(cuid())
+  campaign     Campaign      @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  campaignId   String        @map("campaign_id")
+  contactName  String        @map("contact_name")
+  phone        String
+  finalMessage String?       @map("final_message")
+  waMessageId  String?       @map("wa_message_id")
+  status       MessageStatus @default(QUEUED)
+  errorMessage String?       @map("error_message")
+  sentAt       DateTime?     @map("sent_at")
+  deliveredAt  DateTime?     @map("delivered_at")
+  readAt       DateTime?     @map("read_at")
+  createdAt    DateTime      @default(now()) @map("created_at")
+
+  @@index([waMessageId])
+  @@index([campaignId])
+  @@map("messages")
+}
+
+enum MessageStatus {
+  QUEUED
+  SENT
+  DELIVERED
+  READ
+  FAILED
+}
+
+// ─────────────────────────────────────────
+// INBOX MESSAGES (incoming replies)
+// ─────────────────────────────────────────
+model InboxMessage {
+  id          String      @id @default(cuid())
+  fromPhone   String      @map("from_phone")
+  fromName    String?     @map("from_name")
+  messageText String      @map("message_text")
+  messageType String      @default("text") @map("message_type")
+  mediaUrl    String?     @map("media_url")
+
+  campaign    Campaign?   @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  campaignId  String?     @map("campaign_id")
+  client      Client?     @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  clientId    String?     @map("client_id")
+
+  waMessageId String      @unique @map("wa_message_id")
+  receivedAt  DateTime    @default(now()) @map("received_at")
+  isRead      Boolean     @default(false) @map("is_read")
+  isStarred   Boolean     @default(false) @map("is_starred")
+  status      InboxStatus @default(NEW)
+  notes       String?
+  calledAt    DateTime?   @map("called_at")
+
+  createdAt   DateTime    @default(now()) @map("created_at")
+  updatedAt   DateTime    @updatedAt @map("updated_at")
+
+  @@index([fromPhone])
+  @@index([clientId])
+  @@index([campaignId])
+  @@map("inbox_messages")
+}
+
+enum InboxStatus {
+  NEW
+  READ
+  CONTACTED
+  CONVERTED
+  NOT_INTERESTED
+  FOLLOW_UP
+}
